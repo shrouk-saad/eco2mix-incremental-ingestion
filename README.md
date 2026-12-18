@@ -1,6 +1,6 @@
 # Incremental, idempotent ingestion of French electricity data
 
-[![tests and scheduled ingestion](https://github.com/saadshrouk1998-star/eco2mix-incremental-ingestion/actions/workflows/ingest.yml/badge.svg)](https://github.com/saadshrouk1998-star/eco2mix-incremental-ingestion/actions/workflows/ingest.yml)
+[![tests and scheduled ingestion](https://github.com/shrouk-saad/eco2mix-incremental-ingestion/actions/workflows/ingest.yml/badge.svg)](https://github.com/shrouk-saad/eco2mix-incremental-ingestion/actions/workflows/ingest.yml)
 
 ## The problem
 
