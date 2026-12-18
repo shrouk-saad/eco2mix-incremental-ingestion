@@ -13,7 +13,7 @@ DAGS = Path(__file__).resolve().parents[1] / "dags"
 
 @pytest.fixture(scope="module")
 def dag():
-    bag = DagBag(dag_folder=str(DAGS), include_examples=False)
+    bag = DagBag(dag_folder=str(DAGS))  # examples are disabled by AIRFLOW__CORE__LOAD_EXAMPLES
     assert bag.import_errors == {}
     return bag.get_dag("eco2mix_incremental")
 
