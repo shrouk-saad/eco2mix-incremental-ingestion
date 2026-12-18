@@ -1,0 +1,52 @@
+name: tests and scheduled ingestion
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 */6 * * *"   # every 6 hours
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+
+  ingest:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    concurrency: ingest   # never two runs writing the same database
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      # The DuckDB file is carried from run to run through the Actions cache,
+      # so each scheduled run is a real incremental load on top of the previous one.
+      - name: Restore database from the previous run
+        uses: actions/cache/restore@v4
+        with:
+          path: data/eco2mix.duckdb
+          key: eco2mix-db-${{ github.run_id }}
+          restore-keys: eco2mix-db-
+
+      - name: Incremental load
+        run: python -m ingest
+
+      - name: Save database for the next run
+        uses: actions/cache/save@v4
+        with:
+          path: data/eco2mix.duckdb
+          key: eco2mix-db-${{ github.run_id }}
