@@ -35,11 +35,42 @@ flowchart LR
   unchanged, status), including failed runs, which leave the data untouched.
 - **Resilience:** transient errors (network, HTTP 429, 5xx) are retried with exponential backoff;
   client errors fail fast. A duplicated key in a payload is collapsed, never double-loaded.
-- **Orchestration:** a GitHub Actions schedule runs the load every 6 hours. The DuckDB file is carried
-  from one run to the next through the Actions cache, so each scheduled run is a true incremental load.
-  A `Makefile` gives the same commands locally.
+- **Orchestration with Apache Airflow:** see [Airflow DAG](#airflow-dag) below. A GitHub Actions
+  schedule also runs the plain load every 6 hours, carrying the DuckDB file from one run to the next
+  through the Actions cache, so each scheduled run is a true incremental load. A `Makefile` gives the
+  same commands locally.
 
-Stack: Python (requests), DuckDB, pytest, GitHub Actions.
+Stack: Python (requests), DuckDB, Apache Airflow 3, pytest, GitHub Actions.
+
+## Airflow DAG
+
+`dags/eco2mix_incremental.py` orchestrates the same pipeline with Airflow (TaskFlow API):
+
+```mermaid
+flowchart LR
+    L[load<br/>incremental upsert<br/>retries: 2, exponential backoff] --> Q[quality_checks<br/>8 checks, no retry]
+    L --> R[report]
+    Q --> R
+```
+
+- **Schedule** `17 */6 * * *`, `catchup=False` (the load follows its own watermark, not the logical
+  date, so a missed slot is caught up by the next run) and `max_active_runs=1` (two runs never write
+  to the same DuckDB file).
+- **Retries only where they help:** the load task retries with exponential backoff (on top of the
+  HTTP retries of the API client); the quality task never retries, because a data problem does not
+  fix itself.
+- **Data quality gate** (`ingest/quality.py`): a failed check fails the DAG run instead of passing
+  silently. Checks: table not empty, unique quarter-hours, timestamps aligned on 15 minutes, no gap
+  in actual values up to the watermark, consumption within 20,000-120,000 MW, CO₂ intensity within
+  0-200 g/kWh, data no older than 6 hours, last run logged as successful. Also runnable without
+  Airflow: `python -m ingest.quality`.
+- **Tested in CI:** the `airflow` job installs Airflow 3.4.1 with its official constraints, runs DAG
+  integrity tests (`tests/test_dag.py`: imports, task order, schedule and safety settings), then a real
+  end-to-end `airflow dags test` against the live API.
+
+Last CI run of the DAG (18 December 2026): `load` fetched and inserted **4,704** rows,
+`quality_checks` passed **8/8** (4,585 of 4,585 quarter-hours with an actual value up to the
+watermark, latest value 0.5 h old), `report` logged the summary; whole DAG run in **10.5 s**.
 
 ## Run it in 3 commands
 
@@ -62,10 +93,14 @@ Other commands: `python -m ingest --full-refresh`, `make runs` (audit trail).
 - The API exposes a rolling window of **4,704 quarter-hours** (31 October to 19 December 2026 at the
   time of the run, including forecasts); 4,564 of them already had an actual consumption value.
 - Re-runs fetch only **5% of the volume** (237 of 4,704 rows) and are idempotent: 0 inserts, 0 updates.
-- **9 pytest tests**, all passing, run offline in about 1 second: full load, idempotent re-run,
-  watermark and lookback window, forecast rows not moving the watermark, late values updating rows
-  without duplicates (and keeping `first_loaded_at`), duplicate keys in a payload, failed run audited
-  with no data change, retry on transient errors, fail-fast on client errors.
+- **14 offline pytest tests**, all passing in about 3 seconds:
+  - ingestion (9): full load, idempotent re-run, watermark and lookback window, forecast rows not
+    moving the watermark, late values updating rows without duplicates (and keeping
+    `first_loaded_at`), duplicate keys in a payload, failed run audited with no data change, retry on
+    transient errors, fail-fast on client errors;
+  - data quality (5): a clean load passes all 8 checks, and a gap, implausible values, stale data and
+    a failed last run are each detected.
+- **3 DAG integrity tests**, run in the CI `airflow` job where Airflow is installed.
 
 ## Data source and licence
 
