@@ -20,6 +20,36 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m pytest -q
 
+  # The same load, orchestrated by Airflow: DAG integrity tests, then a real
+  # end-to-end run of the DAG (load -> quality checks -> report) against the live API.
+  airflow:
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      AIRFLOW_VERSION: "3.4.1"
+      AIRFLOW_HOME: ${{ github.workspace }}/.airflow
+      AIRFLOW__CORE__DAGS_FOLDER: ${{ github.workspace }}/dags
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      ECO2MIX_DB: ${{ github.workspace }}/data/airflow_run.duckdb
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install Airflow with its official constraints
+        run: |
+          pip install "apache-airflow==${AIRFLOW_VERSION}" \
+            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-3.11.txt"
+          pip install -r requirements.txt
+      - run: airflow db migrate
+      - name: DAG integrity tests
+        run: python -m pytest -q tests/test_dag.py
+      - name: Run the DAG end to end
+        run: airflow dags test eco2mix_incremental
+      - name: Show the audit trail written by the DAG run
+        run: python -c "import duckdb; duckdb.connect('data/airflow_run.duckdb', read_only=True).sql('select * from ingestion_runs').show()"
+
   ingest:
     needs: test
     if: github.event_name != 'pull_request'
