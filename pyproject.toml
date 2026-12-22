@@ -1,3 +1,20 @@
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, import order, common bug patterns (bugbear), modern syntax
+select = ["E", "F", "W", "I", "B", "UP"]
+# the formatter owns line length; only long strings and SQL remain, and stay readable
+ignore = ["E501"]
+
+[tool.coverage.run]
+source = ["ingest"]
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true

@@ -77,7 +77,9 @@ watermark, latest value 0.5 h old), `report` logged the summary; whole DAG run i
 ```bash
 pip install -r requirements.txt
 python -m ingest            # first run = full load, then incremental
-python -m pytest -q         # offline tests with a fake API
+pip install -r requirements-dev.txt   # ruff and pytest-cov
+python -m pytest -q --cov   # offline tests with a fake API, coverage floor 80%
+ruff check . && ruff format --check .
 ```
 
 Other commands: `python -m ingest --full-refresh`, `make runs` (audit trail).
@@ -101,6 +103,9 @@ Other commands: `python -m ingest --full-refresh`, `make runs` (audit trail).
   - data quality (5): a clean load passes all 8 checks, and a gap, implausible values, stale data and
     a failed last run are each detected.
 - **3 DAG integrity tests**, run in the CI `airflow` job where Airflow is installed.
+- **81% test coverage** of the `ingest` package (measured 22 December 2026; the command-line entry
+  point is the main part not covered). CI fails below 80%, and a `lint` job checks the code with ruff
+  before the tests run.
 
 ## Data source and licence
 

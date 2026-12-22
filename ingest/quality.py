@@ -3,11 +3,12 @@
 Each check returns a row (name, passed, detail). A failed check fails the
 Airflow task, so a bad load is visible and alerts instead of passing silently.
 """
+
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import duckdb
 
@@ -33,7 +34,7 @@ class Check:
 
 
 def run_checks(db_path: str, now: datetime | None = None) -> list[Check]:
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     con = duckdb.connect(db_path, read_only=True)
     con.execute("set TimeZone = 'UTC'")
     q = lambda sql, *p: con.execute(sql, list(p)).fetchone()  # noqa: E731
@@ -47,33 +48,60 @@ def run_checks(db_path: str, now: datetime | None = None) -> list[Check]:
 
     (misaligned,) = q("""select count(*) from eco2mix_quarter_hour
                          where extract(minute from date_heure) % 15 <> 0 or extract(second from date_heure) <> 0""")
-    checks.append(Check("aligned_on_quarter_hours", misaligned == 0, f"{misaligned} misaligned timestamps"))
+    checks.append(
+        Check("aligned_on_quarter_hours", misaligned == 0, f"{misaligned} misaligned timestamps")
+    )
 
-    first, watermark = q("""select min(date_heure), max(date_heure) filter (where consommation is not null)
+    first, watermark = (
+        q("""select min(date_heure), max(date_heure) filter (where consommation is not null)
                             from eco2mix_quarter_hour""")
+    )
     if watermark is None:
         checks.append(Check("no_gap_until_watermark", False, "no actual consumption loaded"))
         checks.append(Check("fresh_data", False, "no actual consumption loaded"))
     else:
         expected = int((watermark - first).total_seconds() // 900) + 1
-        (actual,) = q("select count(consommation) from eco2mix_quarter_hour where date_heure <= ?", watermark)
-        checks.append(Check("no_gap_until_watermark", actual == expected,
-                            f"{actual} of {expected} quarter-hours have an actual consumption"))
+        (actual,) = q(
+            "select count(consommation) from eco2mix_quarter_hour where date_heure <= ?", watermark
+        )
+        checks.append(
+            Check(
+                "no_gap_until_watermark",
+                actual == expected,
+                f"{actual} of {expected} quarter-hours have an actual consumption",
+            )
+        )
         lag = now - watermark
-        checks.append(Check("fresh_data", lag <= MAX_LAG,
-                            f"latest actual value {watermark:%Y-%m-%d %H:%M} UTC, {lag.total_seconds() / 3600:.1f} h old"))
+        checks.append(
+            Check(
+                "fresh_data",
+                lag <= MAX_LAG,
+                f"latest actual value {watermark:%Y-%m-%d %H:%M} UTC, {lag.total_seconds() / 3600:.1f} h old",
+            )
+        )
 
     lo, hi = CONSUMPTION_MW
-    (bad,) = q("select count(*) from eco2mix_quarter_hour where consommation not between ? and ?", lo, hi)
+    (bad,) = q(
+        "select count(*) from eco2mix_quarter_hour where consommation not between ? and ?", lo, hi
+    )
     checks.append(Check("consumption_in_range", bad == 0, f"{bad} values outside {lo:,}-{hi:,} MW"))
 
     lo, hi = CO2_G_PER_KWH
-    (bad,) = q("select count(*) from eco2mix_quarter_hour where taux_co2 not between ? and ?", lo, hi)
-    checks.append(Check("co2_intensity_in_range", bad == 0, f"{bad} values outside {lo}-{hi} g/kWh"))
+    (bad,) = q(
+        "select count(*) from eco2mix_quarter_hour where taux_co2 not between ? and ?", lo, hi
+    )
+    checks.append(
+        Check("co2_intensity_in_range", bad == 0, f"{bad} values outside {lo}-{hi} g/kWh")
+    )
 
     last = q("select run_id, status from ingestion_runs order by run_id desc limit 1")
-    checks.append(Check("last_run_succeeded", last is not None and last[1] == "success",
-                        "no run logged" if last is None else f"run {last[0]}: {last[1]}"))
+    checks.append(
+        Check(
+            "last_run_succeeded",
+            last is not None and last[1] == "success",
+            "no run logged" if last is None else f"run {last[0]}: {last[1]}",
+        )
+    )
     con.close()
     return checks
 

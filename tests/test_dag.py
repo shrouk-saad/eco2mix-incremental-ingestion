@@ -1,4 +1,5 @@
 """DAG integrity tests. Skipped when Airflow is not installed (the CI `airflow` job installs it)."""
+
 from __future__ import annotations
 
 from pathlib import Path

@@ -3,6 +3,7 @@
 Dataset: "Donnees eCO2mix nationales temps reel" (RTE), Licence Ouverte v2.0 (Etalab)
 https://odre.opendatasoft.com/explore/dataset/eco2mix-national-tr/
 """
+
 from __future__ import annotations
 
 import logging
@@ -13,9 +14,23 @@ import requests
 
 BASE_URL = "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-national-tr/exports/json"
 FIELDS = [
-    "date_heure", "consommation", "prevision_j1", "prevision_j", "nucleaire", "eolien",
-    "solaire", "hydraulique", "gaz", "charbon", "fioul", "bioenergies", "pompage",
-    "ech_physiques", "stockage_batterie", "destockage_batterie", "taux_co2",
+    "date_heure",
+    "consommation",
+    "prevision_j1",
+    "prevision_j",
+    "nucleaire",
+    "eolien",
+    "solaire",
+    "hydraulique",
+    "gaz",
+    "charbon",
+    "fioul",
+    "bioenergies",
+    "pompage",
+    "ech_physiques",
+    "stockage_batterie",
+    "destockage_batterie",
+    "taux_co2",
 ]
 
 log = logging.getLogger(__name__)
@@ -25,8 +40,13 @@ class ApiError(RuntimeError):
     pass
 
 
-def fetch_since(since: datetime | None, session: requests.Session | None = None,
-                retries: int = 4, backoff_seconds: float = 2.0, timeout: int = 60) -> list[dict]:
+def fetch_since(
+    since: datetime | None,
+    session: requests.Session | None = None,
+    retries: int = 4,
+    backoff_seconds: float = 2.0,
+    timeout: int = 60,
+) -> list[dict]:
     """Return every record with date_heure >= since (all records when since is None).
 
     The export endpoint returns the full filtered result in one response (no
@@ -48,7 +68,11 @@ def fetch_since(since: datetime | None, session: requests.Session | None = None,
             log.info("fetched %s records (since=%s, attempt %s)", len(records), since, attempt)
             return records
         except (requests.RequestException, ApiError) as exc:
-            retryable = not (isinstance(exc, ApiError) and str(exc).startswith("HTTP 4") and "429" not in str(exc))
+            retryable = not (
+                isinstance(exc, ApiError)
+                and str(exc).startswith("HTTP 4")
+                and "429" not in str(exc)
+            )
             if not retryable or attempt == retries:
                 raise
             wait = backoff_seconds * 2 ** (attempt - 1)

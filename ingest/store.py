@@ -1,4 +1,5 @@
 """DuckDB storage: one table keyed by timestamp, plus an audit table of runs."""
+
 from __future__ import annotations
 
 import hashlib
@@ -60,17 +61,29 @@ def watermark(con: duckdb.DuckDBPyConnection) -> datetime | None:
 
 def start_run(con: duckdb.DuckDBPyConnection, started_at: datetime) -> int:
     run_id = con.execute("select nextval('run_id_seq')").fetchone()[0]
-    con.execute("insert into ingestion_runs (run_id, started_at, status) values (?, ?, 'running')",
-                [run_id, started_at])
+    con.execute(
+        "insert into ingestion_runs (run_id, started_at, status) values (?, ?, 'running')",
+        [run_id, started_at],
+    )
     return run_id
 
 
-def finish_run(con, run_id: int, finished_at: datetime, window_start, stats: dict, status: str) -> None:
+def finish_run(
+    con, run_id: int, finished_at: datetime, window_start, stats: dict, status: str
+) -> None:
     con.execute(
         """update ingestion_runs set finished_at = ?, window_start = ?, fetched = ?, inserted = ?,
            updated = ?, unchanged = ?, status = ? where run_id = ?""",
-        [finished_at, window_start, stats.get("fetched"), stats.get("inserted"), stats.get("updated"),
-         stats.get("unchanged"), status, run_id],
+        [
+            finished_at,
+            window_start,
+            stats.get("fetched"),
+            stats.get("inserted"),
+            stats.get("updated"),
+            stats.get("unchanged"),
+            status,
+            run_id,
+        ],
     )
 
 
@@ -82,30 +95,44 @@ def upsert(con: duckdb.DuckDBPyConnection, records: list[dict], run_id: int, now
     cols = ["date_heure"] + MEASURES + ["record_hash"]
     con.execute("begin")
     try:
-        con.execute(f"create or replace temp table incoming ({', '.join(c + (' timestamptz' if c == 'date_heure' else ' varchar' if c == 'record_hash' else ' integer') for c in cols)})")
+        con.execute(
+            f"create or replace temp table incoming ({', '.join(c + (' timestamptz' if c == 'date_heure' else ' varchar' if c == 'record_hash' else ' integer') for c in cols)})"
+        )
         con.executemany(f"insert into incoming values ({', '.join('?' * len(cols))})", rows)
         # the API should never return a key twice; if it does, keep the last occurrence
-        dupes = con.execute("select count(*) - count(distinct date_heure) from incoming").fetchone()[0]
+        dupes = con.execute(
+            "select count(*) - count(distinct date_heure) from incoming"
+        ).fetchone()[0]
         if dupes:
-            con.execute("create or replace temp table incoming as select * from incoming "
-                        "qualify row_number() over (partition by date_heure order by rowid desc) = 1")
+            con.execute(
+                "create or replace temp table incoming as select * from incoming "
+                "qualify row_number() over (partition by date_heure order by rowid desc) = 1"
+            )
         inserted, updated = con.execute("""
             select count(*) filter (where t.date_heure is null),
                    count(*) filter (where t.date_heure is not null and t.record_hash <> i.record_hash)
             from incoming i left join eco2mix_quarter_hour t using (date_heure)
         """).fetchone()
         set_clause = ", ".join(f"{m} = excluded.{m}" for m in MEASURES)
-        con.execute(f"""
+        con.execute(
+            f"""
             insert into eco2mix_quarter_hour
             select *, ?::timestamptz, ?::timestamptz, ?::integer from incoming
             on conflict (date_heure) do update set {set_clause}, record_hash = excluded.record_hash,
                 last_updated_at = excluded.last_updated_at, last_run_id = excluded.last_run_id
             where eco2mix_quarter_hour.record_hash <> excluded.record_hash
-        """, [now, now, run_id])
+        """,
+            [now, now, run_id],
+        )
         con.execute("commit")
     except Exception:
         con.execute("rollback")
         raise
     total = len(rows) - dupes
-    return {"fetched": len(records), "inserted": inserted, "updated": updated,
-            "unchanged": total - inserted - updated, "duplicates_in_payload": dupes}
+    return {
+        "fetched": len(records),
+        "inserted": inserted,
+        "updated": updated,
+        "unchanged": total - inserted - updated,
+        "duplicates_in_payload": dupes,
+    }

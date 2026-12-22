@@ -9,7 +9,21 @@ on:
     - cron: "17 */6 * * *"   # every 6 hours
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements-dev.txt
+      - name: Lint (ruff)
+        run: ruff check .
+      - name: Formatting (ruff format)
+        run: ruff format --check .
+
   test:
+    needs: lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,8 +31,9 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-      - run: pip install -r requirements.txt
-      - run: python -m pytest -q
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Tests, coverage at least 80%
+        run: python -m pytest -q --cov
 
   # The same load, orchestrated by Airflow: DAG integrity tests, then a real
   # end-to-end run of the DAG (load -> quality checks -> report) against the live API.

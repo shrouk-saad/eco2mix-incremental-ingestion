@@ -1,4 +1,5 @@
 """Data quality checks, offline: data is loaded through the real pipeline with a fake API."""
+
 from __future__ import annotations
 
 from datetime import timedelta
@@ -6,7 +7,7 @@ from datetime import timedelta
 import pytest
 
 from ingest import pipeline, quality
-from tests.test_ingestion import T0, FakeApi, db, rec  # noqa: F401 (db is a fixture)
+from tests.test_ingestion import T0, FakeApi, rec
 
 # "now" for the freshness check: one hour after the last actual value of a 96-row day
 NOW = T0 + timedelta(minutes=15 * 95, hours=1)

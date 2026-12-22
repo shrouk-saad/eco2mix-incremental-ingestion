@@ -11,12 +11,13 @@ run report. A failed quality check fails the run, so a bad load never passes sil
 - `catchup=False`: the load is driven by its own watermark, not by the logical
   date, so missed schedules are caught up by the next run anyway.
 """
+
 from __future__ import annotations
 
 import logging
 import os
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from airflow.sdk import dag, task
@@ -32,7 +33,7 @@ log = logging.getLogger(__name__)
 @dag(
     dag_id="eco2mix_incremental",
     schedule="17 */6 * * *",
-    start_date=datetime(2026, 12, 1, tzinfo=timezone.utc),
+    start_date=datetime(2026, 12, 1, tzinfo=UTC),
     catchup=False,
     max_active_runs=1,
     default_args={
@@ -65,8 +66,14 @@ def eco2mix_incremental():
     def report(stats: dict, checks: list[dict]) -> None:
         log.info(
             "run %s: fetched %s, inserted %s, updated %s, unchanged %s, watermark %s, %s/%s checks passed",
-            stats["run_id"], stats["fetched"], stats["inserted"], stats["updated"], stats["unchanged"],
-            stats["new_watermark"], sum(c["passed"] for c in checks), len(checks),
+            stats["run_id"],
+            stats["fetched"],
+            stats["inserted"],
+            stats["updated"],
+            stats["unchanged"],
+            stats["new_watermark"],
+            sum(c["passed"] for c in checks),
+            len(checks),
         )
 
     stats = load()
